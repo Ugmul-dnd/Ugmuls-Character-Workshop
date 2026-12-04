@@ -1,4 +1,12 @@
 import { pickWizardLevelUpSpells, wizardCantripLimit, wizardLevelUpChoices } from "./wizard-level-up.mjs";
+import { pickPreparedLevelUpSpells, preparedSpellChoiceCount, preparedSpellLevelUpChoices } from "./prepared-spell-level-up.mjs";
+import { preloadClassSpells } from "./pc-spells.js";
+import { configuredClassSpellLevel } from "./sheet-compendium-browser.js";
+
+function librarySpellLevel(actor, cls) {
+  const id = cls?.identifier ?? cls?.system?.identifier;
+  return ["cleric", "druid", "paladin"].includes(id) ? configuredClassSpellLevel(actor, cls) : 0;
+}
 
 export function snapshotLevelUp(actor, classId) {
   const { abilities, attributes, details, skills, spells } = actor.system;
@@ -29,6 +37,7 @@ export function snapshotLevelUp(actor, classId) {
     classLevel: cls?.system.levels,
     className: cls?.name,
     wizardCantrips: wizardCantripLimit(actor, cls),
+    librarySpellLevel: librarySpellLevel(actor, cls),
     values,
     items: new Map(actor.items.map(item => [item.id, item.name]))
   };
@@ -62,20 +71,33 @@ export function levelUpChanges(before, after, steps) {
   return changes;
 }
 
-export function showLevelUpReport(manager, classId, before) {
+export async function showLevelUpReport(manager, classId, before) {
   const after = snapshotLevelUp(manager.actor, classId);
   if (!(after.classLevel > before.classLevel)) return;
 
   const escape = foundry.utils.escapeHTML;
   const changes = levelUpChanges(before, after, manager.steps);
-  const choices = wizardLevelUpChoices(manager.actor, manager.actor.items.get(classId), before, manager.steps);
+  const cls = manager.actor.items.get(classId);
+  for (let level = (before.librarySpellLevel ?? after.librarySpellLevel) + 1; level <= after.librarySpellLevel; level++) {
+    try {
+      const added = await preloadClassSpells(manager.actor, { cls, minLevel: level, maxLevel: level });
+      if (added) changes.push(`Added Available spells level ${level}`);
+    } catch (error) {
+      changes.push(`Could not add available level ${level} spells. ${error.message}`);
+    }
+  }
+  const preparedChoices = preparedSpellLevelUpChoices(manager.actor, cls, before, manager.steps);
+  const choices = preparedChoices.length ? preparedChoices : wizardLevelUpChoices(manager.actor, cls, before, manager.steps);
+  const pick = preparedChoices.length ? pickPreparedLevelUpSpells : pickWizardLevelUpSpells;
+  const count = choice => preparedChoices.length ? preparedSpellChoiceCount(manager.actor, cls, choice) : choice.allowances.length;
+  const spellcastingName = preparedChoices[0]?.subclassCasting?.item.name ?? after.className;
   const summary = `${after.className} ${before.classLevel} → ${after.classLevel}`;
   const level = before.level !== before.classLevel || after.level !== after.classLevel
     ? `<br>${escape(`Character level ${before.level} → ${after.level}`)}` : "";
   const content = `<p><strong>${escape(summary)}</strong>${level}</p>`
     + (changes.length ? `<ul>${changes.map(change => `<li>${escape(change)}</li>`).join("")}</ul>` : "")
-    + (choices.length ? `<fieldset class="ucw-wizard-level-up"><legend>Wizard Spells</legend>
-      ${choices.map(({ label }, index) => `<button type="button" data-ucw-wizard-choice="${index}">${escape(label)}</button>`).join("")}
+    + (choices.length ? `<fieldset class="ucw-level-up-spells"><legend>${escape(spellcastingName)} Spells</legend>
+      ${choices.map(({ label }, index) => `<button type="button" data-ucw-spell-choice="${index}">${escape(label)}</button>`).join("")}
       </fieldset>` : "");
 
   return foundry.applications.api.DialogV2.prompt({
@@ -85,16 +107,16 @@ export function showLevelUpReport(manager, classId, before) {
     rejectClose: false,
     render: (_event, dialog) => {
       if (!choices.length) return;
-      const buttons = Array.from(dialog.element.querySelectorAll("[data-ucw-wizard-choice]"));
+      const buttons = Array.from(dialog.element.querySelectorAll("[data-ucw-spell-choice]"));
       const update = (busy = false) => buttons.forEach((button, index) => {
-        const { label, allowances } = choices[index];
-        button.textContent = `${label} (${allowances.length} available)`;
-        button.disabled = busy || !allowances.length;
+        const choice = choices[index], remaining = count(choice);
+        button.textContent = `${choice.label} (${remaining} available)`;
+        button.disabled = busy || !remaining;
       });
       buttons.forEach((button, index) => button.addEventListener("click", async () => {
         update(true);
         try {
-          await pickWizardLevelUpSpells(manager.actor, classId, choices[index]);
+          await pick(manager.actor, classId, choices[index]);
         } catch (error) {
           ui.notifications.warn(error.message);
         } finally {

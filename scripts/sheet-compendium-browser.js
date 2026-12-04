@@ -58,9 +58,9 @@ export async function selectSheetSpells(actor,Browser,{event=null}={}){
 const loading=new Map();
 export function preparationClasses(actor){return Array.from(actor.itemTypes?.class??[]).filter(cls=>(cls.identifier??cls.system?.identifier)!=="paladin"&&spellProfile(actor,cls)?.policy==="library");}
 export function configuredClassSpellLevel(actor,cls){
-    const casting=cls.spellcasting??cls.system.spellcasting,method=casting?.type??(casting?.progression==="pact"?"pact":"spell"),model=CONFIG.DND5E.spellcasting[method];
+    const casting=cls.spellcasting??cls.system.spellcasting,method=casting?.type??(casting?.progression==="pact"?"pact":"spell"),model=CONFIG.DND5E.spellcasting?.[method];
     const slots=actor.system.spells??{},configured=Object.entries(slots).filter(([key,slot])=>/^spell[1-9]$/.test(key)&&Number(slot.max)>0).map(([key])=>Number(key.slice(5)));
-    if(!configured.length||!model?.calculateSlots)return 0;
+    if(!casting||!configured.length||!model?.calculateSlots)return 0;
     const progression={[method]:0};
     if(typeof actor.constructor.computeClassProgression==="function")actor.constructor.computeClassProgression(progression,cls,{actor,spellcasting:casting,count:1});
     else model.computeProgression(progression,actor,cls,{...casting,levels:casting.levels??cls.system.levels},1);

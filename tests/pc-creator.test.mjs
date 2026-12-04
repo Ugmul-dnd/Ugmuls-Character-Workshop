@@ -14,6 +14,29 @@ const actor={uuid:'Actor.pc',name:'<Hero>',isOwner:true,itemTypes:{class:[],back
 let bulk=[];actor.itemTypes.class=[{name:'Fighter',system:{startingEquipment:entries,wealth:'155'}}];actor.itemTypes.background=[{name:'Soldier',system:{startingEquipment:[],wealth:'50'}}];actor.system={currency:{gp:0,sp:0}};actor.performBulkUpdate=async data=>{bulk.push(data);};CONFIG.Item.documentClass={async createWithContents(docs){return [{_id:'gear',name:docs[0].name,system:{quantity:1}},{_id:'contents',name:'Contents',system:{container:'gear',quantity:2}}];}};
 const wizard=new api.PlayerCreationWizard(actor);wizard.progress.equipment={class:{mode:'equipment',branches:{or:'a'},picks:{}},background:{mode:'gold',branches:{},picks:{}}};wizard.doc=async uuid=>({name:uuid,type:'weapon'});await wizard.applyEquipment();assert.equal(bulk.length,1);assert.equal(bulk[0].actor['system.currency'].gp,54);assert.equal(bulk[0].create.length,2);assert.equal(bulk[0].create[1].system.container,'gear');assert.equal(wizard.progress.step,6);await wizard.applyEquipment();assert.equal(bulk.length,1,'Completed equipment is never added twice');
 const blank=new api.PlayerCreationWizard();const html=await blank._renderHTML();assert.match(html,/Character name/);assert.match(html,/default character token/);assert.equal(blank.progress.step,0);
+assert.match(html,/name="fastForward"[^>]* checked[^>]*> Fast Forward/);
+assert.ok(html.indexOf('Fast Forward')<html.indexOf('Character name'));
+assert.match(html,/fa-circle-info/);
+const resumed=new api.PlayerCreationWizard({...actor,getFlag:()=>({...blank.progress,fastForward:false})});
+assert.doesNotMatch(await resumed._renderHTML(),/name="fastForward"[^>]* checked/);
+
+const advancementManager=dnd5e.applications.advancement.AdvancementManager;
+const originalForNewItem=advancementManager.forNewItem;
+for(const fastForward of [true,false]){
+    advancementManager.forNewItem=(_actor,_data,options)=>{
+        assert.equal(options.automaticApplication,fastForward);
+        const flow={advancement:{type:"Size",configuration:{sizes:new Set(["sm","med"])}},
+            getAutomaticApplicationValue:async()=>"sm"};
+        return {steps:[{}],step:{type:"forward",flow},rendered:true,async render(){
+            hooks.get("dnd5e.preAdvancementManagerRender")?.(this);
+            assert.equal(await flow.getAutomaticApplicationValue(),fastForward?false:"sm");
+            hooks.get("dnd5e.advancementManagerComplete")(this);
+        },async close(){this.rendered=false;}};
+    };
+    assert.equal(await api.addNativeOrigin(actor,{type:"race",name:"Human"},{fastForward}),true);
+    assert.equal(hooks.size,0);
+}
+advancementManager.forNewItem=originalForNewItem;
 
 const selectedBackground={id:"bg",name:"<Soldier>",system:{}};
 const originActor={isOwner:true,getFlag:()=>null,items:new Map([["bg",selectedBackground]]),itemTypes:{class:[],background:[selectedBackground],race:[{name:"Human"}]}};

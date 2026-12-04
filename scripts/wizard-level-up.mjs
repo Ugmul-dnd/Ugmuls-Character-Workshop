@@ -1,5 +1,7 @@
-import { classSpells, importClassSpells, spellCandidates, spellPickerOptions, spellProfile } from "./pc-spells.js";
-import { requestSheetSpellSelection } from "./sheet-compendium-browser.js";
+import { classSpells, spellProfile } from "./pc-spells.js";
+import { pickLevelUpSpells, spendSpellAllowances } from "./level-up-spell-picker.mjs";
+
+export { spendSpellAllowances } from "./level-up-spell-picker.mjs";
 
 const SAVANT_SCHOOLS = {
   "abjuration-savant": "abj", "conjuration-savant": "con", "divination-savant": "div",
@@ -33,17 +35,6 @@ function schoolSavant(actor, cls) {
     return official || /new level of spell slots/i.test(description) ? [{ feature, school, subclass }] : [];
   });
   return matches.length === 1 ? matches[0] : null;
-}
-
-// Use the earliest eligible allowance for each spell so later tiers remain available.
-export function spendSpellAllowances(allowances, spellLevels) {
-  const remaining = [...allowances];
-  for (const level of [...spellLevels].sort((a, b) => a - b)) {
-    const index = remaining.findIndex(max => level <= max);
-    if (index < 0) return null;
-    remaining.splice(index, 1);
-  }
-  return remaining;
 }
 
 export function wizardLevelUpChoices(actor, cls, before, steps) {
@@ -95,85 +86,8 @@ export function wizardLevelUpChoices(actor, cls, before, steps) {
   ];
 }
 
-function sameSpell(left, right) {
-  return (identifier(left) && identifier(left) === identifier(right))
-    || (normalized(left.name) && normalized(left.name) === normalized(right.name));
-}
-
-function knownSpell(actor, spell) {
-  return (actor.itemTypes?.spell ?? []).some(owned => sameSpell(spell, owned));
-}
-
 export async function pickWizardLevelUpSpells(actor, classId, choice) {
   const cls = actor.items.get(classId);
   if (!actor.isOwner || identifier(cls) !== "wizard") throw Error("Choose a Wizard character you own.");
-  const { allowances, cantrips = false, school = null } = choice;
-  if (!allowances.length) return;
-  const profile = spellProfile(actor, cls);
-  if (!profile) throw Error("The Wizard’s spellcasting is unavailable.");
-  const maxLevel = cantrips ? 0 : Math.min(allowances.at(-1), profile.maxLevel);
-  if (!cantrips && maxLevel < 1) throw Error("No spell slots are configured for this Wizard.");
-  const candidates = await spellCandidates(actor, cantrips, { cls, maxLevel, school });
-  const allowed = new Map(candidates.map(item => [item.uuid, item]));
-  if (!candidates.some(item => !knownSpell(actor, item))) throw Error("No eligible new spells are available in the enabled compendiums.");
-
-  const options = spellPickerOptions({ ...profile, maxLevel }, new Set(allowed.keys()), allowances.length, cantrips);
-  if (!cantrips) {
-    options.filters.locked.additional.level = { max: maxLevel };
-    options.filters.locked.arbitrary = [{ k: "system.level", o: "gte", v: 1 }];
-    options.filters.initial.additional = { level: { min: 1 } };
-  }
-  if (school) options.filters.locked.additional.school = { [school]: 1 };
-  options.selection.min = 1;
-  options.window = { title: choice.label };
-  const tiers = [...new Set(allowances)].map(max => `${allowances.filter(value => value === max).length} up to level ${max}`);
-  options.hint = cantrips ? `Choose up to ${allowances.length} Wizard cantrips.`
-    : `Choose up to ${allowances.length} spells. Allowances: ${tiers.join(", ")}.`;
-  options.prerequisites.validate = entry => {
-    const candidate = allowed.get(entry.uuid);
-    const known = knownSpell(actor, candidate ?? entry);
-    return new Map([["wizardLevelUp", {
-      valid: Boolean(candidate) && !known,
-      label: known ? "Already on this character" : "Available Wizard spell for this choice",
-      quiet: true
-    }]]);
-  };
-
-  class WizardSpellSelector extends dnd5e.applications.CompendiumBrowser {
-    _onChangeForm(formConfig, event) {
-      const input = event.target;
-      if (!cantrips && input.name === "additional.level.min") {
-        input.value = String(Math.max(1, Math.min(maxLevel, Math.trunc(Number(input.value)) || 1)));
-      }
-      if (input.name === "selected" && input.checked) {
-        const proposed = new Set([...this.selected, input.value]);
-        const levels = Array.from(proposed, uuid => allowed.get(uuid)?.system.level ?? Infinity);
-        if (!spendSpellAllowances(allowances, levels)) {
-          input.checked = false;
-          ui.notifications.warn("That spell would exceed the spell allowances for this level-up.");
-          return;
-        }
-      }
-      return super._onChangeForm(formConfig, event);
-    }
-  }
-  const selected = await requestSheetSpellSelection(actor, WizardSpellSelector, options);
-  if (!selected?.size) return;
-  let remaining;
-  await importClassSpells(actor, selected, {
-    cls, cantrips, maxLevel, school,
-    validateSelection(spells) {
-      if (spells.some(spell => knownSpell(actor, spell))) throw Error("A selected spell is already on this character.");
-      if (spells.some((spell, index) => spells.slice(0, index).some(other => sameSpell(spell, other)))) {
-        throw Error("The selection contains more than one copy of a spell.");
-      }
-      if (spells.some(spell => school && spell.system.school !== school)) throw Error("A selected spell is outside the subclass school.");
-      if (spells.some(spell => cantrips ? spell.system.level !== 0 : spell.system.level < 1)) {
-        throw Error("A selected spell has the wrong level.");
-      }
-      remaining = spendSpellAllowances(allowances, spells.map(spell => spell.system.level));
-      if (!remaining) throw Error("The selected spell levels exceed the allowances shown for this level-up.");
-    }
-  });
-  choice.allowances = remaining;
+  await pickLevelUpSpells(actor, cls, choice);
 }

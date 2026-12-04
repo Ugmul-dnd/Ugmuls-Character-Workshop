@@ -59,22 +59,51 @@ export function equipmentBrowserOptions(entry,candidates=[]){
     if(candidates.length)locked.arbitrary=[{k:'_id',o:'in',v:[...new Set(candidates.map(item=>item._id??item.id??item.uuid.split('.').at(-1)))]}];
     return {tab:'physical',filters:{locked,initial:{documentClass:'Item',types:new Set(types),additional}},selection:{min:1,max:1}};
 }
-export async function addNativeOrigin(actor,source){
+export async function addNativeOrigin(actor,source,{fastForward=true}={}){
     if(!actor.isOwner)throw Error("You do not own this character.");
     if(!kinds[source.type])throw Error("Choose a class, background, or species.");
     if((actor.itemTypes?.[source.type]??[]).length)throw Error("This character already has that selection. Adjust it through its character sheet.");
     if(game.settings.get("dnd5e","disableAdvancements"))throw Error("Enable the D&D5e advancement system before continuing.");
     const data=game.items.fromCompendium(source);if(source.type==="class")data.system.levels=1;
-    const Manager=dnd5e.applications.advancement.AdvancementManager,manager=Manager.forNewItem(actor,data);
+    const Manager=dnd5e.applications.advancement.AdvancementManager;
+    const manager=Manager.forNewItem(actor,data,{automaticApplication:fastForward});
     if(!manager.steps.length){CONFIG.Item.dataModels[source.type]?.onDropCreate?.(null,actor,data);await actor.createEmbeddedDocuments("Item",[data]);return true;}
-    return runAdvancement(manager);
+    return runAdvancement(manager,{fastForward});
 }
 
-function runAdvancement(manager){
+function runAdvancement(manager,{fastForward=false}={}){
     return new Promise((resolve,reject)=>{
-        let settled=false;const complete=Hooks.on("dnd5e.advancementManagerComplete",current=>{if(current!==manager)return;settled=true;Hooks.off("dnd5e.advancementManagerComplete",complete);resolve(true);});
-        const close=manager.close;manager.close=async function(...args){const result=await close.apply(this,args);if(!this.rendered&&!settled){settled=true;Hooks.off("dnd5e.advancementManagerComplete",complete);resolve(false);}return result;};
-        Promise.resolve().then(()=>manager.render(true)).catch(error=>{Hooks.off("dnd5e.advancementManagerComplete",complete);reject(error);});
+        let settled=false;
+        const finish=(callback,value)=>{
+            if(settled)return;
+            settled=true;
+            Hooks.off("dnd5e.advancementManagerComplete",complete);
+            if(prepare!=null)Hooks.off("dnd5e.preAdvancementManagerRender",prepare);
+            manager.close=close;
+            callback(value);
+        };
+        const close=manager.close;
+        const guarded=new WeakSet();
+        const complete=Hooks.on("dnd5e.advancementManagerComplete",current=>{if(current===manager)finish(resolve,true);});
+        const prepare=fastForward?Hooks.on("dnd5e.preAdvancementManagerRender",current=>{
+            if(current!==manager||current.step?.type!=="forward")return;
+            const {flow}=current.step;
+            if(!flow||guarded.has(flow))return;
+            guarded.add(flow);
+            const {advancement}=flow;
+            const automatic=flow.getAutomaticApplicationValue;
+            // D&D5e 6.0.6 may automatically pick the first size when several are offered.
+            flow.getAutomaticApplicationValue=async function(){
+                if(manager.step?.error||(advancement.type==="Size"&&advancement.configuration.sizes.size>1))return false;
+                return automatic.call(this);
+            };
+        }):null;
+        manager.close=async function(...args){
+            const result=await close.apply(this,args);
+            if(!this.rendered)finish(resolve,false);
+            return result;
+        };
+        Promise.resolve().then(()=>manager.render(true)).catch(error=>finish(reject,error));
     });
 }
 
@@ -115,7 +144,10 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
     async doc(uuid){if(!this.documents.has(uuid))this.documents.set(uuid,await fromUuid(uuid));return this.documents.get(uuid);}
     async _renderHTML(){
         const step=this.progress.step;let body="";
-        if(step===0){const resumes=Array.from(game.actors??[]).filter(actor=>actor.isOwner&&savedProgress(actor)&&!savedProgress(actor).complete);body='<label>Character name<input name="name" required maxlength="120" value="'+escape(this.actor?.name??"")+'"></label>';
+        if(step===0){const resumes=Array.from(game.actors??[]).filter(actor=>actor.isOwner&&savedProgress(actor)&&!savedProgress(actor).complete);
+            body='<label><input type="checkbox" name="fastForward" aria-describedby="ucw-creation-fast-forward-help" '+(this.progress.fastForward!==false?'checked':'')+'> Fast Forward</label>'
+                +'<p class="ucw-creation-info" id="ucw-creation-fast-forward-help"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>The builder automatically applies class, background, and species grants that require no choice. You’ll still be prompted whenever you need to make a choice.</span></p>'
+                +'<label>Character name<input name="name" required maxlength="120" value="'+escape(this.actor?.name??"")+'"></label>';
             if(game.user.isGM)body+='<label>Player ownership<select name="owner"><option value="">'+(this.actor?'Keep current ownership':'GM only for now')+'</option>'+Array.from(game.users??[]).filter(user=>!user.isGM).map(user=>'<option value="'+escape(user.id)+'">'+escape(user.name)+'</option>').join("")+'</select></label>';
             body+='<p>Creates a level-one PC with Foundry’s default character token. Token name matches the character; artwork stays manual.</p>';
             if(!this.actor&&resumes.length)body+='<h3>Resume setup</h3>'+resumes.map(actor=>'<button type="button" data-resume="'+escape(actor.id)+'">'+escape(actor.name)+'</button>').join("");
@@ -188,6 +220,7 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
         root.querySelector('[data-close]').addEventListener('click',()=>this.close());root.querySelector('[data-sheet]')?.addEventListener('click',()=>this.actor.sheet.render({force:true}));
         root.querySelector('[data-back]')?.addEventListener('click',()=>this.run(async()=>{this.readScores();this.progress.step=Math.max(0,this.progress.step-1);}));
         root.querySelector('[data-next]').addEventListener('click',()=>this.run(()=>this.next()));
+        root.querySelector('[name="fastForward"]')?.addEventListener('change',event=>{this.progress.fastForward=event.target.checked;});
         for(const button of root.querySelectorAll('[data-resume]'))button.addEventListener('click',()=>{openPlayerCreator(game.actors.get(button.dataset.resume));this.close();});
         root.querySelector('[name="method"]')?.addEventListener('change',event=>{this.progress.method=event.target.value;this.progress.scores=emptyScores();this.render({force:true});});
         root.querySelector('[data-reset-scores]')?.addEventListener('click',()=>this.run(async()=>{this.progress.scores=emptyScores();}));
@@ -226,7 +259,7 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
             if(!await this.resetOrigin(type,source.name))return;
             await this.save();
         }
-        const completed=await addNativeOrigin(this.actor,source);if(completed){const item=this.actor.itemTypes?.[type]?.[0];this.progress.sources[type]={uuid,name:source.name,itemId:item?.id};}
+        const completed=await addNativeOrigin(this.actor,source,{fastForward:this.progress.fastForward!==false});if(completed){const item=this.actor.itemTypes?.[type]?.[0];this.progress.sources[type]={uuid,name:source.name,itemId:item?.id};}
     }
     async resetOrigin(type,replacement){
         if(!this.actor.isOwner)throw Error("You do not own this character.");
