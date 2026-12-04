@@ -2,7 +2,7 @@
 
 Character Workshop helps GMs and players build and level up D&D characters in Foundry VTT. Import a public D&D Beyond character or build a level-one character with Guided Setup using official D&D books installed in Foundry or other enabled compendiums. The Level-Up Summary shows what changed and helps supported spellcasters add or swap spells.
 
-[Character Workshop website and detailed guide](https://ugmul-dnd.com/character-workshop.html)
+[Character Workshop website and detailed guide](https://ugmul-dnd.com/character-workshop)
 
 ## Installation
 
