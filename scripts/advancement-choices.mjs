@@ -566,11 +566,7 @@ export async function selectAdvancement(flow, context) {
     if (!counts.replacement && counts.current >= counts.max) return { selected: [] };
   }
   if (type === "AbilityScoreImprovement" && advancement.item.type === "class") return classAbilitySelection(flow, context);
-  if (type === "HitPoints") {
-    if (!Number.isInteger(flow.level) || flow.level < 1) return null;
-    const previous = advancement.value?.toObject?.() ?? { ...advancement.value };
-    return { ...previous, [flow.level]: flow.level === 1 && advancement.item.isOriginalClass ? "max" : "avg" };
-  }
+  if (type === "HitPoints") return averageHitPointsSelection(flow);
   if (type === "Subclass") {
     const classIdentifier = advancement.item.system.identifier;
     const tasks = context.tasks.filter(task => task.type === "subclass" && task.source.system.classIdentifier === classIdentifier);
@@ -623,4 +619,9 @@ export async function describeSelection(flow, data, context) {
   }).join(", ");
   if (data.uuid) return [...context.tasks, ...(context.featTasks ?? [])].find(task => task.uuid === data.uuid || task.selectedUuid === data.uuid)?.name ?? "Selected source item.";
   return "JSON selection applied.";
+}
+export function averageHitPointsSelection({ advancement, level }) {
+  if (!Number.isInteger(level) || level < 1) return null;
+  const previous = advancement.value?.toObject?.() ?? { ...advancement.value };
+  return { ...previous, [level]: level === 1 && advancement.item.isOriginalClass ? "max" : "avg" };
 }

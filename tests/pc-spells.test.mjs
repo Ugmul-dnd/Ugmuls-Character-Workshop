@@ -14,6 +14,19 @@ actor=makeActor('cleric');await api.preloadClassSpells(actor);assert.equal(api.s
 actor=makeActor('warlock',{cantrips:2,max:2,method:'pact',policyProgress:'pact'});assert.equal(api.spellProfile(actor).maxLevel,1);candidates=await api.spellCandidates(actor,false);await api.importClassSpells(actor,candidates.slice(0,2).map(item=>item.uuid),{prepare:true});assert.equal(api.spellProfile(actor).preparedCount,2);assert.equal(actor.itemTypes.spell[0].system.method,'pact');await assert.rejects(api.importClassSpells(actor,[candidates[2].uuid],{prepare:true}),/Too many starting class spells/);await assert.rejects(api.importClassSpells(actor,[entries.find(item=>item.name==='higher-level').uuid]),/outside/);actor.isOwner=false;await assert.rejects(api.importClassSpells(actor,[]),/own/);
 actor=makeActor('fighter',{policyProgress:'none'});assert.equal(api.spellProfile(actor),null);api.validateSpellSetup(actor);assert.equal(api.spellProfile(makeActor('sorcerer')).policy,'selected');
 actor=makeActor('bard',{cantrips:NaN});actor.getRollData=()=>({});actor.itemTypes.class[0].system.advancement={test:{type:'ScaleValue',title:'Cantrips Known',configuration:{identifier:'',scale:{1:{value:2},4:{value:3}}}}};assert.equal(api.spellProfile(actor).cantrips,2,'Native advancement scale supplies missing roll-data count');
+actor=makeActor('artificer',{policyProgress:'half'});
+actor.getRollData=()=>({scale:{artificer:{cantrips:{value:2}}}});
+const artificerClass=actor.itemTypes.class[0];
+artificerClass.system.advancement=[{type:'ScaleValue',title:'Cantrips',configuration:{identifier:'',scale:{1:{value:2},10:{value:3},14:{value:4}}}}];
+assert.equal(api.spellProfile(actor).cantrips,2);
+assert.throws(()=>api.validateSpellSetup(actor),/remaining cantrips/);
+selection=new Set(entries.slice(0,2).map(item=>item.uuid));
+await api.pickClassSpells(actor,true);
+assert.deepEqual(options.selection,{min:2,max:2});
+assert.equal(api.spellProfile(actor).cantripsOwned,2);
+artificerClass.system.levels=10;
+actor.getRollData=()=>({});
+assert.equal(api.spellProfile(actor).cantrips,3,'Use the Artificer advancement scale when prepared roll data is absent');
 console.log('PC spell checks pass: native counts/sources, current spell levels, edition/deduplication, cantrips, wizard six-book/four-prepared split, full-list preload, always-prepared exclusions, pact casting, cancellation and permission checks.');
 
 actor=makeActor('druid',{cantrips:21});actor.itemTypes.class[0].system.advancement={cantrips:{type:'ScaleValue',title:'Cantrips Known',configuration:{scale:{1:{value:2},4:{value:3}}}}};actor.appliedEffects=[{active:true,system:{changes:[{key:'system.scale.druid.cantrips-known',type:'add',value:1}]}}];assert.equal(api.spellProfile(actor).cantrips,3,'Magician adds numerically to the base count rather than concatenating to 21');actor.appliedEffects[0].disabled=true;actor.getRollData=()=>({scale:{druid:{'cantrips-known':2}}});assert.equal(api.spellProfile(actor).cantrips,2,'Disabled Magician is excluded');actor=makeActor('cleric',{cantrips:4});actor.appliedEffects=[{system:{changes:[{key:'system.scale.cleric.cantrips-known.value',type:'add',value:1}]}}];assert.equal(api.spellProfile(actor).cantrips,4,'Correctly computed numeric Thaumaturge modifier is not applied twice');console.log('Druid Magician cantrip count regression passes.');

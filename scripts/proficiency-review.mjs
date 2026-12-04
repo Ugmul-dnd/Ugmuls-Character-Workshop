@@ -18,6 +18,7 @@ export function proficiencyReview(actor) {
     const advancements = item.advancement?.byType?.Trait ?? list(item.system?.advancement).filter(a => a.type === "Trait");
     if (!advancements.length && origins.has(item.type)) notices.push(`${item.name}: no structured proficiency advancements to inspect.`);
     for (const advancement of advancements) {
+      if (advancement.appliesToClass === false) continue;
       const config = advancement.configuration ?? {}, mode = config.mode ?? "default";
       if (mode === "mastery") continue;
       const grants = new Set(list(config.grants)), chosen = new Set(list(advancement.value?.chosen));
@@ -165,13 +166,4 @@ export function openProficiencyReview(actor) {
     _onRender(context, options) { super._onRender(context, options); bindProficiencyReview(this.element, actor, ()=>this.render({force:true})); }
   }
   return new Review().render({force:true});
-}
-
-export function registerProficiencyReview() {
-  Hooks.on("getHeaderControlsApplicationV2", (app, controls) => {
-    const actor = app.actor ?? app.document;
-    if (actor?.documentName !== "Actor" || actor.type !== "character" || !actor.isOwner) return;
-    if (controls.some(control=>control.action==="ucwProficiencyReview")) return;
-    controls.push({action:"ucwProficiencyReview",icon:"fa-solid fa-list-check",label:"Review Skills & Tools",onClick:()=>openProficiencyReview(actor)});
-  });
 }

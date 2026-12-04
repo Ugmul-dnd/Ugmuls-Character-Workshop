@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {proficiencyReview,proficiencyReviewHTML,editProficiencyChoices,focusProficiencyStep,appendFixedGrantRepairs,registerProficiencyReview} from '../scripts/proficiency-review.mjs';
+import {proficiencyReview,proficiencyReviewHTML,editProficiencyChoices,focusProficiencyStep,appendFixedGrantRepairs} from '../scripts/proficiency-review.mjs';
 const trait=(id,chosen,grants=[],mode='default',extra={})=>({id,type:'Trait',level:1,value:{chosen:new Set(chosen)},configuration:{grants:new Set(grants),mode,...extra}});
 const item=(id,type,traits)=>({id,name:id,type,system:{levels:1},advancement:{byType:{Trait:traits}}});
 const actor={documentName:'Actor',type:'character',isOwner:true,items:[item('class','class',[trait('class-choice',['skills:arc'])]),item('background','background',[trait('background-grant',[],['skills:arc'])]),item('species','race',[trait('expertise',['skills:arc'],[],'expertise')])]};
@@ -20,6 +20,17 @@ test('overlap includes unapplied fixed grants while keeping expertise separate; 
  assert.equal(report.rows.length,2);assert.equal(report.rows[0].duplicate,true);assert.equal(report.rows[1].duplicate,false);
  assert.equal(report.rows[0].sources[0].editable,true);assert.equal(report.rows[0].sources[1].editable,true);assert.equal(report.rows[0].sources[1].recorded,false);
  assert.deepEqual(actor,before);
+});
+test('Artificer tool review counts only the grant for the applicable class role',()=>{
+ for(const primary of [true,false]){
+  const main=trait('primary',['tool:art:tinker'],['tool:art:tinker','tool:thief']);
+  const secondary=trait('secondary',[],['tool:art:tinker']);
+  main.appliesToClass=primary;secondary.appliesToClass=!primary;
+  const pc={...actor,items:[item('Artificer','class',[main,secondary])],system:{tools:{tinker:{value:1}}}};
+  const row=proficiencyReview(pc).rows.find(row=>row.key==='tool:art:tinker');
+  assert.equal(row.duplicate,false);
+  assert.deepEqual(row.sources.map(source=>source.advancementId),[primary?'primary':'secondary']);
+ }
 });
 test('sheet scan flags unconnected proficiencies and expertise after scanning standalone feats',()=>{
  const feat=item('Skilled','feat',[trait('skilled',['skills:his','tool:art:smith'])]);
@@ -110,9 +121,4 @@ test('targeted editing keeps native undo and restores unrelated choices before a
  assert.deepEqual(before.retainedData,{chosen:['saves']});assert.deepEqual(after.retainedData,{chosen:['tools']});
  assert.equal(manager.steps.at(-1).type,'forward');
  const original=structuredClone(manager);assert.throws(()=>focusProficiencyStep(manager,'wrong','skills',1),/unavailable/);assert.deepEqual(manager,original);
-});
-test('sheet menu is available only for owned characters and does not duplicate',()=>{
- let callback;globalThis.Hooks={on(name,fn){assert.equal(name,'getHeaderControlsApplicationV2');callback=fn;}};
- registerProficiencyReview();const controls=[];callback({actor},controls);callback({actor},controls);assert.equal(controls.length,1);
- const denied=[];callback({actor:{...actor,isOwner:false}},denied);assert.equal(denied.length,0);
 });

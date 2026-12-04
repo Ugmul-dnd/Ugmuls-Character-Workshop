@@ -41,12 +41,12 @@ export async function addSelectedSheetSpells(actor,uuids,{event=null}={}){
   if(data.length)await actor.createEmbeddedDocuments("Item",data);return data.length;
  });adding.set(actor.uuid,task);try{return await task;}finally{if(adding.get(actor.uuid)===task)adding.delete(actor.uuid);}
 }
-export function requestSheetSpellSelection(actor,Browser){
+export function requestSheetSpellSelection(actor,Browser,options=sheetSpellSelectionOptions(actor)){
  return new Promise((resolve,reject)=>{
-  const browser=new Browser(sheetSpellSelectionOptions(actor));let selected=null;
+  const browser=new Browser(options);let selected=null;
   const hook=Hooks.on("dnd5e.compendiumBrowserSelection",(app,uuids)=>{if(app===browser)selected=new Set(uuids);});
   browser.addEventListener("close",()=>{Hooks.off("dnd5e.compendiumBrowserSelection",hook);resolve(selected);},{once:true});
-  try{browser.render({force:true});}catch(error){Hooks.off("dnd5e.compendiumBrowserSelection",hook);reject(error);}
+  Promise.resolve().then(()=>browser.render({force:true})).catch(error=>{Hooks.off("dnd5e.compendiumBrowserSelection",hook);reject(error);});
  });
 }
 export async function selectSheetSpells(actor,Browser,{event=null}={}){

@@ -14,11 +14,52 @@ const actor={uuid:'Actor.pc',name:'<Hero>',isOwner:true,itemTypes:{class:[],back
 let bulk=[];actor.itemTypes.class=[{name:'Fighter',system:{startingEquipment:entries,wealth:'155'}}];actor.itemTypes.background=[{name:'Soldier',system:{startingEquipment:[],wealth:'50'}}];actor.system={currency:{gp:0,sp:0}};actor.performBulkUpdate=async data=>{bulk.push(data);};CONFIG.Item.documentClass={async createWithContents(docs){return [{_id:'gear',name:docs[0].name,system:{quantity:1}},{_id:'contents',name:'Contents',system:{container:'gear',quantity:2}}];}};
 const wizard=new api.PlayerCreationWizard(actor);wizard.progress.equipment={class:{mode:'equipment',branches:{or:'a'},picks:{}},background:{mode:'gold',branches:{},picks:{}}};wizard.doc=async uuid=>({name:uuid,type:'weapon'});await wizard.applyEquipment();assert.equal(bulk.length,1);assert.equal(bulk[0].actor['system.currency'].gp,54);assert.equal(bulk[0].create.length,2);assert.equal(bulk[0].create[1].system.container,'gear');assert.equal(wizard.progress.step,6);await wizard.applyEquipment();assert.equal(bulk.length,1,'Completed equipment is never added twice');
 const blank=new api.PlayerCreationWizard();const html=await blank._renderHTML();assert.match(html,/Character name/);assert.match(html,/default character token/);assert.equal(blank.progress.step,0);
+
+const selectedBackground={id:"bg",name:"<Soldier>",system:{}};
+const originActor={isOwner:true,getFlag:()=>null,items:new Map([["bg",selectedBackground]]),itemTypes:{class:[],background:[selectedBackground],race:[{name:"Human"}]}};
+const originWizard=new api.PlayerCreationWizard(originActor);
+originWizard.progress.step=3;
+originWizard.progress.sources.background={itemId:"bg"};
+originWizard.progress.equipment.background={applied:true,branches:{},picks:{}};
+const selectedHTML=await originWizard._renderHTML();
+for(const step of [0,1,3,4])assert.match(selectedHTML,new RegExp('<button type="button" data-creation-step="'+step+'"'));
+assert.doesNotMatch(selectedHTML,/data-creation-step="2"|href=|data-origin-sheet/);
+assert.match(selectedHTML,/&lt;Soldier&gt;/);
+assert.match(selectedHTML,/data-reselect="background"/);
+assert.doesNotMatch(selectedHTML,/data-reset-origin/);
+let confirmReset=false;
+foundry.applications.api.DialogV2={confirm:async()=>confirmReset};
+dnd5e.applications.advancement.AdvancementManager.forDeletedItem=(target,id)=>({
+    steps:[{}],
+    rendered:true,
+    async close(){this.rendered=false;},
+    render(){
+        target.items.delete(id);
+        target.itemTypes.background=[];
+        hooks.get("dnd5e.advancementManagerComplete")(this);
+    }
+});
+assert.equal(await originWizard.resetOrigin("background","Sage"),false);
+assert.equal(originActor.items.has("bg"),true);
+confirmReset=true;
+assert.equal(await originWizard.resetOrigin("background","Sage"),true);
+assert.equal(originWizard.progress.sources.background,null);
+assert.equal(originWizard.progress.equipment.background.reviewExisting,true);
+assert.equal(originWizard.progress.equipment.background.applied,false);
+assert.equal(originActor.itemTypes.race.length,1);
+assert.match(await originWizard._renderHTML(),/Choose Background/);
+originWizard.progress.step=4;
+await originWizard.next();
+assert.equal(originWizard.progress.step,2,"Completed origin links cannot bypass a missing prerequisite");
 console.log('PC creator: score budgets, native source-filtered selection/advancement, cancellation, equipment choices, quantities/containers, currency and repeat protection pass.');
 const locked=new api.PlayerCreationWizard(actor);locked.progress.step=1;actor.system.abilities=Object.fromEntries(api.ABILITIES.map(key=>[key,{value:12}]));const lockedHTML=await locked._renderHTML();assert.match(lockedHTML,/Base scores are locked/);locked.element={querySelector:()=>null};let writes=0;actor.update=async()=>{writes++;};await locked.next();assert.equal(writes,0,'Returning to scores after advancement does not overwrite bonuses');assert.equal(locked.progress.step,2);
 console.log('Back-navigation score lock passes.');
 
-const spellStep=new api.PlayerCreationWizard(actor);spellStep.progress.step=6;const spellHTML=await spellStep._renderHTML();assert.match(spellHTML,/Spells/);assert.match(spellHTML,/no class spellcasting/);await spellStep.next();assert.equal(spellStep.progress.step,7,'Non-casters skip class spell choices');
+actor.itemTypes.race=[{name:"Human"}];
+const spellStep=new api.PlayerCreationWizard(actor);spellStep.progress.step=6;const spellHTML=await spellStep._renderHTML();assert.match(spellHTML,/Spells/);assert.match(spellHTML,/no class spellcasting/);
+for(const step of [5,6,7])assert.match(spellHTML,new RegExp('<button type="button" data-creation-step="'+step+'"'));
+await spellStep.next();assert.equal(spellStep.progress.step,7,'Non-casters skip class spell choices');
+await assert.rejects(spellStep.next(),/Complete starting equipment/,'Jumping to review cannot bypass equipment setup');
 
 // Reconcile actual sheet data instead of trusting a saved completion flag.
 actor.type='character';actor.items=[];actor.name='Existing PC';actor.itemTypes={class:[],background:[],race:[],spell:[]};actor.system.abilities=Object.fromEntries(api.ABILITIES.map(key=>[key,{value:10}]));actor.getFlag=()=>null;

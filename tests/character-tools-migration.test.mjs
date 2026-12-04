@@ -27,7 +27,9 @@ test("Workshop startup registers each moved control once and preserves world pre
     globalThis.game = {
       modules, user: {id: "gm", isGM: true}, users: {activeGM: {id: "gm"}}, system: {id: "dnd5e"},
       settings: {
-        registerMenu() {}, register: (id, key) => registered.push([id, key]),
+        registerMenu() {}, register: (id, key, { scope }) => {
+          if (scope === "world") registered.push([id, key]);
+        },
         storage: new Map([["world", records]]),
         async set(id, key, value) {writes.push([id, key, value]); records.push({key: id + "." + key, value});}
       }

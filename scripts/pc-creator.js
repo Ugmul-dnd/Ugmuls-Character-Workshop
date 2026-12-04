@@ -15,6 +15,10 @@ export function scoreOptions(scores,method,key){
 const hasOrigins=actor=>Object.keys(kinds).some(type=>actor?.itemTypes?.[type]?.length);
 const steps=["Character","Ability scores","Class","Background","Species","Equipment","Spells","Review"];
 const kinds={class:{label:"Class",tab:"classes"},background:{label:"Background",tab:"backgrounds"},race:{label:"Species",tab:"races"}};
+const origins=Object.keys(kinds);
+const originStep=type=>origins.indexOf(type)+2;
+const missingOrigin=actor=>origins.find(type=>!actor?.itemTypes?.[type]?.length);
+const equipmentReady=progress=>["class","background"].every(type=>progress.equipment[type]?.applied);
 const escape=value=>foundry.utils.escapeHTML(String(value??""));
 export function validateScores(scores,method){
     const values=ABILITIES.map(key=>Number(scores[key]));
@@ -63,10 +67,14 @@ export async function addNativeOrigin(actor,source){
     const data=game.items.fromCompendium(source);if(source.type==="class")data.system.levels=1;
     const Manager=dnd5e.applications.advancement.AdvancementManager,manager=Manager.forNewItem(actor,data);
     if(!manager.steps.length){CONFIG.Item.dataModels[source.type]?.onDropCreate?.(null,actor,data);await actor.createEmbeddedDocuments("Item",[data]);return true;}
+    return runAdvancement(manager);
+}
+
+function runAdvancement(manager){
     return new Promise((resolve,reject)=>{
         let settled=false;const complete=Hooks.on("dnd5e.advancementManagerComplete",current=>{if(current!==manager)return;settled=true;Hooks.off("dnd5e.advancementManagerComplete",complete);resolve(true);});
         const close=manager.close;manager.close=async function(...args){const result=await close.apply(this,args);if(!this.rendered&&!settled){settled=true;Hooks.off("dnd5e.advancementManagerComplete",complete);resolve(false);}return result;};
-        try{manager.render(true);}catch(error){Hooks.off("dnd5e.advancementManagerComplete",complete);reject(error);}
+        Promise.resolve().then(()=>manager.render(true)).catch(error=>{Hooks.off("dnd5e.advancementManagerComplete",complete);reject(error);});
     });
 }
 
@@ -78,7 +86,6 @@ export async function reviewCharacterProgress(actor){
     let scoresReady=hasOrigins(actor);
     if(!scoresReady){for(const method of [progress.method,progress.method==="array"?"point":"array"]){try{validateScores(currentScores,method);progress.method=method;scoresReady=true;break;}catch{}}}
     if(!hasOrigins(actor))progress.scores=scoresReady?currentScores:(saved?.scores??emptyScores());else progress.scores??=currentScores;
-    const origins=["class","background","race"];
     for(const type of origins){const item=actor.itemTypes?.[type]?.[0];if(item)progress.sources[type]={...progress.sources[type],name:item.name,itemId:item.id,uuid:item._stats?.compendiumSource??progress.sources[type]?.uuid};else delete progress.sources[type];}
     const inventory=Array.from(actor.items??[]).filter(item=>!["class","subclass","background","race","feat","spell"].includes(item.type));
     for(const type of ["class","background"]){
@@ -116,12 +123,25 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
             body="<p>Base scores are locked after applying class, background, or species advancement. Make later adjustments through the character sheet.</p><p>"+ABILITIES.map(key=>key.toUpperCase()+" "+this.actor.system.abilities[key].value).join(" · ")+"</p>";
         }else if(step===1){
             body='<label>Method<select name="method"><option value="array" '+(this.progress.method==="array"?"selected":"")+'>Standard Array</option><option value="point" '+(this.progress.method==="point"?"selected":"")+'>Point Buy (27 points)</option></select></label><p>Base scores only. Background increases are handled later by Foundry.</p><p data-points aria-live="polite"></p><div class="rsa-pc-scores">'+ABILITIES.map(key=>'<label>'+key.toUpperCase()+'<select name="score-'+key+'">'+this.scoreOptionsHTML(key)+'</select></label>').join("")+'</div><button type="button" data-reset-scores>Reset Points</button>';
-        }else if(step>=2&&step<=4){const type=["class","background","race"][step-2],existing=this.actor.itemTypes?.[type]?.[0];body='<p>Choose your '+kinds[type].label.toLowerCase()+' from Foundry’s Compendium Browser. It uses the GM’s enabled Compendium Sources.</p><p>Complete the native advancement prompts for features, proficiencies, ability increases, and other choices.</p>'+(existing?'<p><strong>'+escape(existing.name)+'</strong> is on the character. Continue to the next step; changes can be made through the sheet.</p>':'<button type="button" data-pick="'+type+'">Choose '+kinds[type].label+'</button>');
+        }else if(step>=2&&step<=4){
+            const type=origins[step-2],label=kinds[type].label,existing=this.actor.itemTypes?.[type]?.[0];
+            body=existing
+                ? '<fieldset class="rsa-pc-origin"><legend>Selected '+label+'</legend><p><strong>'+escape(existing.name)+'</strong></p><button type="button" data-reselect="'+type+'">Reselect '+label+'</button></fieldset>'
+                : '<p>Choose your '+label.toLowerCase()+' from Foundry’s Compendium Browser, then complete its advancement prompts.</p><button type="button" data-pick="'+type+'">Choose '+label+'</button>';
         }else if(step===5){body='<p>Choose class and background equipment separately. Items, container contents, quantities, and included coins come from the selected book entries.</p>';for(const type of ["class","background"])body+=await this.equipmentHTML(type);
         }else if(step===6){body=this.spellsHTML();
-        }else{body='<h3>'+escape(this.actor.name)+'</h3><ul>'+["class","background","race"].map(type=>'<li>'+kinds[type].label+': '+escape(this.actor.itemTypes?.[type]?.[0]?.name??"Missing")+'</li>').join("")+'</ul><p>Ability scores: '+ABILITIES.map(key=>key.toUpperCase()+' '+this.actor.system.abilities[key].value).join(" · ")+'</p><p>Starting equipment choices have been applied. Review your inventory, spell selections, and any remaining class choices on the character sheet. Portrait and token art can be added manually.</p>';}
+        }else{body='<h3>'+escape(this.actor.name)+'</h3><ul>'+["class","background","race"].map(type=>'<li>'+kinds[type].label+': '+escape(this.actor.itemTypes?.[type]?.[0]?.name??"Missing")+'</li>').join("")+'</ul><p>Ability scores: '+ABILITIES.map(key=>key.toUpperCase()+' '+this.actor.system.abilities[key].value).join(" · ")+'</p>'+(equipmentReady(this.progress)?'':'<p>Complete starting equipment in the Equipment tab before finishing.</p>')+'<p>Review your inventory, spell selections, and any remaining class choices on the character sheet. Portrait and token art can be added manually.</p>';}
         if(step===7)body+=(await import('./proficiency-review.mjs')).proficiencyReviewHTML(this.actor);
-        return '<div class="rsa-pc-layout"><nav aria-label="Creation progress">'+steps.map((name,i)=>'<span class="'+(i===step?'active':'')+'">'+(i+1)+'. '+name+'</span>').join("")+'</nav><section><h2>'+steps[step]+'</h2>'+(this.progress.resumeReview?'<p>Checked your character sheet against saved setup. Continue from the first unfinished step, or use Back to review earlier steps.</p>':'')+body+'<p class="rsa-pc-error" role="alert"></p></section><footer><button type="button" data-close>Save &amp; Close</button>'+(this.actor?'<button type="button" data-sheet>Open Sheet</button>':'')+(step>0?'<button type="button" data-back>Back</button>':'')+'<button type="button" data-next>'+(step===7?'Finish':'Continue')+'</button></footer></div>';
+        const originsReady=!missingOrigin(this.actor);
+        const navigation=steps.map((name,i)=>{
+            const label=(i+1)+'. '+name;
+            const current=i===step?' class="active" aria-current="step"':'';
+            const available=i===0||(i===1&&this.actor)||(i>=5&&originsReady)||this.actor?.itemTypes?.[origins[i-2]]?.length;
+            return available
+                ? '<button type="button" data-creation-step="'+i+'"'+current+'>'+label+'</button>'
+                : '<span'+current+'>'+label+'</span>';
+        }).join("");
+        return '<div class="rsa-pc-layout"><nav aria-label="Creation progress">'+navigation+'</nav><section><h2>'+steps[step]+'</h2>'+(this.progress.resumeReview?'<p>Checked your character sheet against saved setup. Continue from the first unfinished step, or use Back to review earlier steps.</p>':'')+body+'<p class="rsa-pc-error" role="alert"></p></section><footer><button type="button" data-close>Save &amp; Close</button>'+(this.actor?'<button type="button" data-sheet>Open Sheet</button>':'')+(step>0?'<button type="button" data-back>Back</button>':'')+'<button type="button" data-next>'+(step===7?'Finish':'Continue')+'</button></footer></div>';
     }
 
     spellsHTML(){
@@ -173,12 +193,18 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
         root.querySelector('[data-reset-scores]')?.addEventListener('click',()=>this.run(async()=>{this.progress.scores=emptyScores();}));
         for(const select of root.querySelectorAll('[name^="score-"]'))select.addEventListener('change',()=>{this.readScores();this.points();});this.points();
         for(const button of root.querySelectorAll('[data-pick]'))button.addEventListener('click',()=>this.run(()=>this.pickOrigin(button.dataset.pick)));
+        for(const button of root.querySelectorAll('[data-creation-step]'))button.addEventListener('click',()=>{
+            const step=Number(button.dataset.creationStep);
+            if(step===this.progress.step)return;
+            this.run(async()=>{this.readScores();this.progress.step=step;});
+        });
+        root.querySelector('[data-reselect]')?.addEventListener('click',event=>this.run(()=>this.pickOrigin(event.currentTarget.dataset.reselect,{replace:true})));
         for(const select of root.querySelectorAll('[data-equipment-mode]'))select.addEventListener('change',()=>{this.progress.equipment[select.dataset.equipmentMode].mode=select.value;this.render({force:true});});
         for(const select of root.querySelectorAll('[data-branch]'))select.addEventListener('change',()=>{this.progress.equipment[select.dataset.kind].branches[select.dataset.branch]=select.value;this.render({force:true});});
         for(const input of root.querySelectorAll('[data-manual]'))input.addEventListener('change',()=>{this.progress.equipment[input.dataset.manual].manual=input.checked;});
         for(const button of root.querySelectorAll('[data-gear]'))button.addEventListener('click',()=>this.run(()=>this.pickGear(button.dataset)));
         for(const input of root.querySelectorAll('[data-existing-gear]'))input.addEventListener('change',()=>{this.progress.equipment[input.dataset.existingGear].reviewedExisting=input.checked;});
-        for(const button of root.querySelectorAll('[data-new-gear]'))button.addEventListener('click',()=>this.run(async()=>{this.progress.equipment[button.dataset.newGear].reviewExisting=false;}));
+        for(const button of root.querySelectorAll('[data-new-gear]'))button.addEventListener('click',()=>this.run(async()=>{this.progress.equipment[button.dataset.newGear]=null;}));
         root.querySelector('[data-spells-manual]')?.addEventListener('change',event=>{this.progress.spells??={};this.progress.spells.manual=event.target.checked;});
         for(const button of root.querySelectorAll('[data-spells]'))button.addEventListener('click',()=>this.run(async()=>{
             const action=button.dataset.spells;
@@ -194,9 +220,53 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
     scoreOptionsHTML(key){return '<option value="" '+(this.progress.scores[key]===""||this.progress.scores[key]==null?'selected':'')+'>Choose score</option>'+scoreOptions(this.progress.scores,this.progress.method,key).map(value=>'<option value="'+value+'" '+(Number(this.progress.scores[key])===value?'selected':'')+'>'+value+'</option>').join("");}
     points(){const node=this.element.querySelector('[data-points]');if(!node)return;node.textContent=this.progress.method==='point'?pointsRemaining(this.progress.scores)+' / 27 points remaining (unassigned abilities start at 8).':'Choose each score once: 15, 14, 13, 12, 10, 8.';for(const key of ABILITIES){const select=this.element.querySelector('[name="score-'+key+'"]');if(select)select.innerHTML=this.scoreOptionsHTML(key);}}
     async run(callback){if(this.busy)return;this.busy=true;for(const control of this.element.querySelectorAll('button,input,select'))control.disabled=true;try{await callback();await this.save();}catch(error){console.error('Ugmuls Character Workshop | PC creator:',error);ui.notifications.error(error.message);}finally{this.busy=false;if(!this.progress.complete)await this.render({force:true});}}
-    async pickOrigin(type){
+    async pickOrigin(type,{replace=false}={}){
         const uuid=await dnd5e.applications.CompendiumBrowser.selectOne(browserOptions(type));if(!uuid)return;const source=await fromUuid(uuid);if(!source||source.type!==type)throw Error('That book entry is unavailable.');
+        if(replace){
+            if(!await this.resetOrigin(type,source.name))return;
+            await this.save();
+        }
         const completed=await addNativeOrigin(this.actor,source);if(completed){const item=this.actor.itemTypes?.[type]?.[0];this.progress.sources[type]={uuid,name:source.name,itemId:item?.id};}
+    }
+    async resetOrigin(type,replacement){
+        if(!this.actor.isOwner)throw Error("You do not own this character.");
+        const selection=this.actor.itemTypes?.[type]??[];
+        if(!selection.length)return false;
+        const [item]=selection;
+        if(selection.length!==1||(type==="class"&&Number(item.system.levels)>1))throw Error("Use the character sheet to change origins on a multiclass or higher-level character.");
+        if(game.settings.get("dnd5e","disableAdvancements"))throw Error("Enable the D&D5e advancement system before continuing.");
+        const title="Reselect "+kinds[type].label;
+        const classId=item.identifier??item.system?.identifier;
+        const spells=type==="class"&&classId
+            ? (this.actor.itemTypes.spell??[]).filter(spell=>spell.getFlag(ID,"creatorSpellClass")===classId&&!spell.flags?.dnd5e?.advancementOrigin)
+            : [];
+        const spellNotice=spells.length?' This also removes '+spells.length+' spell(s) added by the workshop for this class.':'';
+        const details=' After removal, complete the advancement prompts for '+escape(replacement)+' to finish the replacement.';
+        const {DialogV2}=foundry.applications.api;
+        if(!await DialogV2.confirm({window:{title},content:'<p>Remove '+escape(item.name)+' and reverse its advancements?'+spellNotice+details+'</p>'}))return false;
+        if(this.actor.itemTypes?.[type]?.[0]?.id!==item.id)throw Error("The selection changed. Reopen this section and try again.");
+        const manager=dnd5e.applications.advancement.AdvancementManager.forDeletedItem(this.actor,item.id);
+        if(manager.steps.length){
+            for(const spell of spells){
+                const cloned=manager.clone.items.get(spell.id);
+                if(cloned)manager.steps.push({type:"delete",item:cloned,automatic:true});
+            }
+            if(!await runAdvancement(manager))return false;
+        }else if(spells.length)await this.actor.deleteEmbeddedDocuments("Item",[item.id,...spells.map(spell=>spell.id)]);
+        else await item.delete();
+        if(this.actor.items.has(item.id))throw Error("Foundry did not remove the selection.");
+
+        this.progress.sources[type]=null;
+        if(type==="class"||type==="background"){
+            const gear=this.progress.equipment[type];
+            this.progress.equipment[type]=gear?.applied||gear?.reviewExisting
+                ? {...gear,applied:false,reviewExisting:true,reviewedExisting:false}
+                : null;
+        }
+        if(type==="class")this.progress.spells=null;
+        this.progress.complete=false;
+        this.progress.step=originStep(type);
+        return true;
     }
     async pickGear({kind,gear,slot}){
         const item=this.actor.itemTypes[kind][0],entry=Array.from(item.system.startingEquipment).find(entry=>entry._id===gear);if(!entry)throw Error('Equipment choice is unavailable.');
@@ -231,14 +301,29 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
         }
         next.step=6;await this.actor.performBulkUpdate({actor:{'system.currency':currency,['flags.'+ID+'.'+FLAG]:next},create});this.progress=next;
     }
+    validateSpells(){
+        const manual=this.progress.spells?.manual===true;
+        validateSpellSetup(this.actor,{manual});
+        const profile=spellProfile(this.actor);
+        if(profile?.policy==="library"&&profile.maxLevel&&!this.progress.spells?.libraryLoaded&&!manual)throw Error("Load the available class spell list in the Spells tab before finishing spell setup.");
+    }
     async next(){
         const step=this.progress.step;
+        const missing=missingOrigin(this.actor);
+        if(step>=5&&missing){
+            this.progress.step=originStep(missing);
+            return;
+        }
         if(step===0){const name=this.element.querySelector('[name="name"]').value.trim();if(!name)throw Error('Enter a character name.');if(!this.actor&&!CONFIG.Actor.documentClass.canUserCreate(game.user))throw Error('You cannot create actors.');const owner=this.element.querySelector('[name="owner"]')?.value;const data={name,type:'character',prototypeToken:{name},flags:{[ID]:{[FLAG]:{...this.progress,step:1}}}};if(owner)data.ownership={[owner]:CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER};if(this.actor){const update={name,'prototypeToken.name':name};if(owner)update['ownership.'+owner]=CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER;await this.actor.update(update);}else this.actor=await CONFIG.Actor.documentClass.create(data,{renderSheet:false});apps.set(this.actor.uuid,this);this.progress.step=1;}
         else if(step===1){if(hasOrigins(this.actor)){this.progress.step=2;return;}this.readScores();const scores=validateScores(this.progress.scores,this.progress.method);await this.actor.update(Object.fromEntries(ABILITIES.map(key=>['system.abilities.'+key+'.value',scores[key]])));this.progress.step=2;}
-        else if(step<=4){const type=['class','background','race'][step-2];if(!this.actor.itemTypes?.[type]?.length)throw Error('Choose your '+kinds[type].label.toLowerCase()+' and complete its advancement first.');this.progress.step++;}
+        else if(step<=4){const type=origins[step-2];if(!this.actor.itemTypes?.[type]?.length)throw Error('Choose your '+kinds[type].label.toLowerCase()+' and complete its advancement first.');this.progress.step=step===4&&missing?originStep(missing):step+1;}
         else if(step===5)await this.applyEquipment();
-        else if(step===6){validateSpellSetup(this.actor,{manual:this.progress.spells?.manual===true});const profile=spellProfile(this.actor);if(profile?.policy==='library'&&profile.maxLevel&&!this.progress.spells?.libraryLoaded&&!this.progress.spells?.manual)throw Error('Load the available class spell list before continuing.');this.progress.step=7;}
-        else{this.progress.complete=true;await this.save();this.actor.sheet.render({force:true});await this.close();}
+        else if(step===6){this.validateSpells();this.progress.step=7;}
+        else{
+            if(!equipmentReady(this.progress))throw Error("Complete starting equipment in the Equipment tab before finishing.");
+            this.validateSpells();
+            this.progress.complete=true;await this.save();this.actor.sheet.render({force:true});await this.close();
+        }
     }
     async close(options){if(this.busy&&!this.progress.complete)return;this.readScores();await this.save();if(this.actor)apps.delete(this.actor.uuid);return super.close(options);}
 }

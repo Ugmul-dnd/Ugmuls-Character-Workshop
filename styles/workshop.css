@@ -8,3 +8,24 @@
 .ucw-wizard input:not([type="checkbox"]), .ucw-wizard textarea, .ucw-wizard select { width: 100%; }
 .ucw-wizard p, .ucw-wizard li { line-height: 1.5; overflow-wrap: anywhere; }
 .ucw-wizard details { margin: .8rem 0; }
+.ucw-level-up {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+
+.ucw-level-up label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.ucw-settings-content {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.ucw-wizard-level-up {
+  display: grid;
+  gap: 0.35rem;
+}
