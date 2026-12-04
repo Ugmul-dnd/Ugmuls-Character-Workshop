@@ -146,7 +146,7 @@ export class PlayerCreationWizard extends foundry.applications.api.ApplicationV2
         const step=this.progress.step;let body="";
         if(step===0){const resumes=Array.from(game.actors??[]).filter(actor=>actor.isOwner&&savedProgress(actor)&&!savedProgress(actor).complete);
             body='<label><input type="checkbox" name="fastForward" aria-describedby="ucw-creation-fast-forward-help" '+(this.progress.fastForward!==false?'checked':'')+'> Fast Forward</label>'
-                +'<p class="ucw-creation-info" id="ucw-creation-fast-forward-help"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>The builder automatically applies class, background, and species grants that require no choice. You’ll still be prompted whenever you need to make a choice.</span></p>'
+                +'<p class="ucw-creation-info" id="ucw-creation-fast-forward-help"><i class="fa-solid fa-circle-info" aria-hidden="true"></i><span>Fast Forward allows the level builder to skip items that do not require a choice.</span></p>'
                 +'<label>Character name<input name="name" required maxlength="120" value="'+escape(this.actor?.name??"")+'"></label>';
             if(game.user.isGM)body+='<label>Player ownership<select name="owner"><option value="">'+(this.actor?'Keep current ownership':'GM only for now')+'</option>'+Array.from(game.users??[]).filter(user=>!user.isGM).map(user=>'<option value="'+escape(user.id)+'">'+escape(user.name)+'</option>').join("")+'</select></label>';
             body+='<p>Creates a level-one PC with Foundry’s default character token. Token name matches the character; artwork stays manual.</p>';
