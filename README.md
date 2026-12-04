@@ -1,6 +1,6 @@
 # Ugmuls Character Workshop
 
-**v0.2.1 · Beta**
+**v0.3.0 · Beta**
 
 Bring a public D&D Beyond character into Foundry VTT without rebuilding it by hand.
 

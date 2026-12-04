@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — Beta
+
+- Add level-up summaries and sheet controls for Fast Forward and average HP.
+- Add level-up spell choices for Wizards, Bards, Sorcerers, Warlocks, Eldritch Knights, and Arcane Tricksters. Apply class and subclass spell limits and keep feature grants out of regular spell swaps.
+- Automatically load available unprepared spells for Clerics, Druids, and Paladins when they unlock a new spell tier.
+- Add a default-on Fast Forward checkbox to Guided Setup and keep prompts for decisions the player still needs to make.
 
 - Restore missing unconditional fixed skill/tool grants inside the native choice-edit transaction after resolving overlaps. Add a Restore grant action for missing fixed proficiencies; preserve expertise and intentionally replaceable grants.
 - Recognize a current proficiency's fixed advancement grant as a connected source even when the native advancement has no saved choice receipt. Keep missing receipts visible without falsely flagging the proficiency as unconnected.

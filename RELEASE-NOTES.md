@@ -1,23 +1,21 @@
-# v0.2.1 — Beta
+# v0.3.0 — Beta
 
-Character Workshop now includes **Create Player**, a guided builder for creating a level-one character from your installed compendium sources, alongside the existing D&D Beyond importer.
+Character Workshop now helps you finish a character’s level-up in Foundry. The summary shows changes to hit points, slots, proficiencies, and granted items, and offers spell choices for supported classes.
 
-## New in this release
+## Level-up spell choices
 
-- Create Player is now part of Character Workshop, moved from Ugmul's 5.5e Automation.
-- Resume an unfinished character from its Actors directory menu. Existing builder progress and world preferences carry forward.
-- Add Item and Add Spell controls open filtered compendium browsing on standard and Tidy character sheets.
-- Select multiple spells, or load missing unprepared class spells for eligible casters.
-- Configure the sheet tools in Character Workshop's module settings.
+- **Wizard** can add spellbook spells, cantrips, and eligible school Savant spells.
+- **Bard, Sorcerer, and Warlock** can add newly earned prepared spells and swap one prepared spell and one cantrip on level-up. Bard accounts for Magical Secrets, and Warlock uses Pact Magic slot limits.
+- **Eldritch Knight and Arcane Trickster** can add and swap spells from the Wizard list using their subclass progression. Arcane Trickster’s Mage Hand stays outside the swap list.
+- **Cleric, Druid, and Paladin** automatically receive available compendium spells, unprepared, when their class unlocks a new spell tier.
 
-The module remains independently usable. Source books are not included; users need access to the relevant installed compendiums.
+## Guided Setup and character sheet tools
 
-## D&D Beyond importer
-
-The importer remains a **beta, one-time import** intended to get a character ready for play in Foundry. Review missing matches, replacements, and the final sheet and import findings before play. Future character changes take place in Foundry; this is not ongoing synchronization with D&D Beyond.
-
-Unknown content may receive a name-only **Needs GM Review** placeholder. The module does not create new gameplay automation or macros for unknown features, skills, or weapons.
+- Fast Forward is checked by default in Guided Setup. It applies grants that require no player choice.
+- Workshop Settings on the character sheet gives players control over Fast Forward and average HP during level-up.
+- Skills & Tools review traces proficiencies back to their sources, highlights gaps and overlaps, and opens the relevant native advancement for supported edits.
+- Starting-equipment previews and tool selections retain their compendium source identity.
 
 ## Requirements
 
-Foundry VTT v14 and D&D5e 6.0.6 or later. Install the module using the release's module.json manifest, enable it in your world, and use **Actors → Create Player** or **Import D&D Beyond**.
+Foundry VTT v14 and D&D5e 6.0.6 or later. Install or update using the `module.json` manifest. Spell choices use the installed compendiums available to your world. The D&D Beyond importer remains a beta one-time import.
